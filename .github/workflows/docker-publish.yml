@@ -16,37 +16,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_branch }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 2
 
       # 1. Detect which service folders changed in this push
       - name: Check for changed services
-        uses: dorny/paths-filter@v3
         id: changes
-        with:
-          base: HEAD~1
-          ref: HEAD
-          filters: |
-            weather:
-              - 'services/weather-service/**'
-              - 'package.json'
-            crypto:
-              - 'services/crypto-service/**'
-              - 'package.json'
-            stock:
-              - 'services/stock-service/**'
-              - 'package.json'
-            news:
-              - 'services/news-service/**'
-              - 'package.json'
-            auth:
-              - 'services/auth-service/**'
-              - 'package.json'
-            server:
-              - 'server/**'
-              - 'package.json'
-            frontend:
-              - 'frontend/**'
+        shell: bash
+        run: |
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            DIFF=$(git diff --name-only HEAD~1 HEAD)
+          else
+            echo "::warning::HEAD~1 unavailable; treating no services as changed"
+            DIFF=""
+          fi
+          echo "Changed files in commit:"
+          echo "$DIFF"
+          check() { echo "$DIFF" | grep -qE "$1" && echo "true" || echo "false"; }
+          {
+            echo "weather=$(check '^services/weather-service/|^package\.json$')"
+            echo "crypto=$(check  '^services/crypto-service/|^package\.json$')"
+            echo "stock=$(check   '^services/stock-service/|^package\.json$')"
+            echo "news=$(check    '^services/news-service/|^package\.json$')"
+            echo "auth=$(check    '^services/auth-service/|^package\.json$')"
+            echo "server=$(check  '^server/|^package\.json$')"
+            echo "frontend=$(check '^frontend/|^package\.json$')"
+          } >> "$GITHUB_OUTPUT"
 
       # 2. Build TypeScript / artifacts if ANY service changed
       - name: Setup Node.js
