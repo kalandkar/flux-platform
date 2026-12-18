@@ -1,6 +1,7 @@
 import { AxiosInstance } from "axios";
 import {
   NewsApiResponseSchema,
+  ArticleSchema,
   Article
 } from "../schemas/news.schema";
 import { NewsCard, NewsDataResponse } from "../interfaces/news";
@@ -116,29 +117,62 @@ async function fetchAndCacheNews({
       });
 
 
-    const rawResults = Array.isArray(response.data?.results)
-      ? response.data.results
-      : [];
-
-    const newsOnly = rawResults.filter(
-      (item: any) => item.datatype === "news"
-    );
-
-    // Runtime validation
-    const parsed = NewsApiResponseSchema.safeParse({
-      ...response.data,
-      results: newsOnly,
-    });
-
-    if (!parsed.success) {
+    // 1. Validate outer envelope
+    const envelope = NewsApiResponseSchema.safeParse(response.data);
+    if (!envelope.success || envelope.data.status !== "success") {
       logger.warn(
-        { issues: parsed.error.issues },
+        {
+          status: envelope.success ? envelope.data.status : response.data?.status,
+          issues: envelope.success ? undefined : envelope.error.issues,
+        },
         "News API schema mismatch"
       );
       throw new Error("NEWS_SCHEMA_MISMATCH");
     }
 
-    const newsCards = parsed.data.results.map((article: Article): NewsCard => ({
+    // 2. Defensively filter for news items
+    const newsOnly = envelope.data.results.filter(
+      (item): item is Record<string, unknown> =>
+        typeof item === "object" &&
+        item !== null &&
+        (item as Record<string, unknown>).datatype === "news"
+    );
+
+    // 3. Per-article tolerant validation with quarantine
+    const validArticles: Article[] = [];
+    let droppedCount = 0;
+    const sampleIssues: unknown[] = [];
+
+    for (const item of newsOnly) {
+      const parsed = ArticleSchema.safeParse(item);
+      if (parsed.success) {
+        validArticles.push(parsed.data);
+      } else {
+        droppedCount++;
+        if (sampleIssues.length < 3) {
+          sampleIssues.push(parsed.error.issues);
+        }
+      }
+    }
+
+    // 4. Drift telemetry (non-fatal)
+    if (droppedCount > 0) {
+      logger.warn(
+        { droppedCount, totalCount: newsOnly.length, sampleIssues },
+        "Dropped malformed news articles during tolerant parse"
+      );
+    }
+
+    // 5. Total-failure tripwire (empty batch is valid)
+    if (newsOnly.length > 0 && validArticles.length === 0) {
+      logger.warn(
+        { totalCount: newsOnly.length, sampleIssues },
+        "All news articles failed tolerant validation"
+      );
+      throw new Error("NEWS_SCHEMA_MISMATCH");
+    }
+
+    const newsCards = validArticles.map((article: Article): NewsCard => ({
       id: article.article_id,
       title: article.title,
       description: article.description,
@@ -164,17 +198,16 @@ async function fetchAndCacheNews({
     return newsResponse;
 
   } catch (err: any) {
-    if (err.message === "NEWS_SCHEMA_MISMATCH") throw err;
-
     // -------------------------------------------------
     // CIRCUIT BREAKER FAILURE COUNT
     // -------------------------------------------------
+    const isSchemaMismatch = err.message === "NEWS_SCHEMA_MISMATCH";
     const isNetworkError =
       err.code === "ECONNABORTED" ||
       err.code === "ETIMEDOUT" ||
       err.response?.status >= 500;
 
-    if (isNetworkError) consecutiveFailures++;
+    if (isNetworkError || isSchemaMismatch) consecutiveFailures++;
 
     if (consecutiveFailures >= FAILURE_THRESHOLD) {
       breakerOpenUntil = Date.now() + COOLDOWN_MS;

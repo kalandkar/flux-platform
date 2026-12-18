@@ -15,9 +15,8 @@ function getOrCreateGuestId(): string {
 
 export const getSocket = (): Socket => {
     if (!socket) {
-        const serverUrl = window.location.hostname.includes('.dev')
-            ? `wss://${window.location.host}`  // Secure WS
-            : `ws://${window.location.host}`;
+        const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const serverUrl = `${wsProtocol}//${window.location.host}`;
 
         socket = io(serverUrl, {
             path: "/socket.io",

@@ -83,7 +83,7 @@ describe('initCryptoTopMoversConsumer (unit)', () => {
     );
 
     expect(io.to).toHaveBeenCalledWith('crypto.global');
-    expect(io.emit).toHaveBeenCalledWith('topMoversResponse', {
+    expect(io.emit).toHaveBeenCalledWith('cryptoTopMoversResponse', {
       status: 'success',
       data: {
         topGainers: payload.topGainers,

@@ -32,7 +32,11 @@ describe('useTopNews (unit)', () => {
   });
 
   it('does nothing when socket is not available', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: null });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: null,
+      connected: false,
+      userReady: false,
+    });
 
     renderHook(() => useTopNews());
 
@@ -41,8 +45,34 @@ describe('useTopNews (unit)', () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it('does nothing while socket is not connected or user is not ready', () => {
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: false,
+      userReady: true,
+    });
+
+    renderHook(() => useTopNews());
+    expect(on).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: false,
+    });
+
+    renderHook(() => useTopNews());
+    expect(on).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('subscribes to updates and emits initial request when socket exists', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     renderHook(() => useTopNews());
 
@@ -56,7 +86,11 @@ describe('useTopNews (unit)', () => {
   });
 
   it('updates news only when payload is successful and data is an array', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useTopNews());
     const handler = on.mock.calls[0][1];
@@ -78,7 +112,11 @@ describe('useTopNews (unit)', () => {
   });
 
   it('ignores unsuccessful or malformed payloads', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useTopNews());
     const handler = on.mock.calls[0][1];
@@ -93,7 +131,11 @@ describe('useTopNews (unit)', () => {
   });
 
   it('cleans up socket listener on unmount', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { unmount } = renderHook(() => useTopNews());
 

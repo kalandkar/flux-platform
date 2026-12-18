@@ -117,4 +117,28 @@ describe('initNewsConsumer (unit)', () => {
     expect(cacheSet).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalled();
   });
+
+  test('ignores payloads missing payload wrapper without crashing', async () => {
+    await initNewsConsumer(kafka, io, logger);
+
+    await expect(
+      eachMessage({
+        message: {
+          value: Buffer.from(JSON.stringify({})),
+        },
+      })
+    ).resolves.toBeUndefined();
+
+    await expect(
+      eachMessage({
+        message: {
+          value: Buffer.from(JSON.stringify({ payload: null })),
+        },
+      })
+    ).resolves.toBeUndefined();
+
+    expect(io.emit).not.toHaveBeenCalled();
+    expect(cacheSet).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+  });
 });

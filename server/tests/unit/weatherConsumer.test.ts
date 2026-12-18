@@ -34,6 +34,7 @@ describe('initWeatherConsumer (unit)', () => {
       info: jest.fn(),
       warn: jest.fn(),
       debug: jest.fn(),
+      error: jest.fn(),
     };
   });
 
@@ -111,5 +112,23 @@ describe('initWeatherConsumer (unit)', () => {
 
     expect(io.emit).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  test('logs error and ignores malformed JSON payload without crashing', async () => {
+    await initWeatherConsumer(kafka, io, logger);
+
+    await expect(
+      eachMessage({
+        message: {
+          value: Buffer.from('{invalid-json'),
+        },
+      })
+    ).resolves.toBeUndefined();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(Error) }),
+      'Failed to parse weather payload'
+    );
+    expect(io.emit).not.toHaveBeenCalled();
   });
 });

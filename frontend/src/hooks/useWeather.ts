@@ -5,9 +5,11 @@ import { WeatherData, WeatherPayload } from '@/interfaces/weather';
 // Weather data (latest always)
 export function useWeather() {
     const [weatherByCity, setWeatherByCity] = useState<Record<string, WeatherData>>({});
-    const { socket } = useSocket();
+    const { socket, connected, userReady } = useSocket();
 
     useEffect(() => {
+        if (!socket || !connected || !userReady) return;
+
         const handler = (event: string, payload: WeatherPayload) => {
             if (event.endsWith('.update') && event.startsWith('weather.')) {
                 const city = event.split('.')[1];
@@ -21,11 +23,11 @@ export function useWeather() {
             }
         };
 
-        socket?.onAny(handler);
+        socket.onAny(handler);
         return () => {
-            void socket?.offAny(handler);  // ensure cleanup returns void
+            void socket.offAny(handler);  // ensure cleanup returns void
         };
-    }, []);
+    }, [socket, connected, userReady]);
 
     return weatherByCity;
 }

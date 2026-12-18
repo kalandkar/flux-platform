@@ -58,7 +58,7 @@ export async function initNewsConsumer(
         return;
       }
 
-      const articles = raw.payload.data;
+      const articles = raw?.payload?.data;
       let scope = "global";
 
       if (!Array.isArray(articles)) {

@@ -73,7 +73,7 @@ export async function initCryptoTopMoversConsumer(
 
             await cacheSet(CRYPTO_MOVERS_CACHE_KEY, payload, TOP_MOVERS_TTL);
 
-            io.to(CRYPTO_GLOBAL_ROOM).emit('topMoversResponse', {
+            io.to(CRYPTO_GLOBAL_ROOM).emit('cryptoTopMoversResponse', {
                 status: 'success',
                 data: {
                     topGainers: payload.topGainers,

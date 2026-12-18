@@ -4,10 +4,10 @@ import { NewsArticle, TopNewsPayload } from '@/interfaces/news';
 
 export function useTopNews() {
   const [news, setNews] = useState<NewsArticle[] | null>(null);
-  const { socket } = useSocket();
+  const { socket, connected, userReady } = useSocket();
 
   useEffect(() => {
-    if (!socket) return;
+    if (!socket || !connected || !userReady) return;
 
     const handler = (payload: TopNewsPayload) => {
       if (payload.status === 'success' && Array.isArray(payload.data)) {
@@ -24,7 +24,7 @@ export function useTopNews() {
     return () => {
       socket.off('newsUpdate', handler);
     };
-  }, [socket]);
+  }, [socket, connected, userReady]);
 
   return news;
 }

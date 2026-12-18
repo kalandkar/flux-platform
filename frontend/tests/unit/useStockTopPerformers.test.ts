@@ -33,7 +33,11 @@ describe('useStockTopPerformers (unit)', () => {
   });
 
   it('does nothing when socket is unavailable', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: null });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: null,
+      connected: false,
+      userReady: false,
+    });
 
     renderHook(() => useStockTopPerformers());
 
@@ -42,8 +46,34 @@ describe('useStockTopPerformers (unit)', () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it('does nothing while socket is not connected or user is not ready', () => {
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: false,
+      userReady: true,
+    });
+
+    renderHook(() => useStockTopPerformers());
+    expect(on).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: false,
+    });
+
+    renderHook(() => useStockTopPerformers());
+    expect(on).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('subscribes to response event and emits initial request when socket exists', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     renderHook(() => useStockTopPerformers());
 
@@ -56,7 +86,11 @@ describe('useStockTopPerformers (unit)', () => {
   });
 
   it('updates data and metaData when payload is successful', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useStockTopPerformers());
     const handler = on.mock.calls[0][1];
@@ -85,7 +119,11 @@ describe('useStockTopPerformers (unit)', () => {
   });
 
   it('ignores invalid or non-success payloads', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useStockTopPerformers());
     const handler = on.mock.calls[0][1];
@@ -101,7 +139,11 @@ describe('useStockTopPerformers (unit)', () => {
   });
 
   it('cleans up socket listener on unmount', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { unmount } = renderHook(() => useStockTopPerformers());
 

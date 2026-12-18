@@ -11,10 +11,10 @@ interface StockTopMoversState {
 export function useStockTopPerformers() {
   const [data, setData] = useState<StockTopMoversState | null>(null);
   const [metaData, setMetaData] = useState<MetaObject | null>(null);
-  const { socket } = useSocket();
+  const { socket, connected, userReady } = useSocket();
 
   useEffect(() => {
-    if (!socket) return;
+    if (!socket || !connected || !userReady) return;
 
     const handler = (payload: any) => {
       if (
@@ -38,7 +38,7 @@ export function useStockTopPerformers() {
     return () => {
       socket.off('stockTopPerformersResponse', handler);
     };
-  }, [socket]);
+  }, [socket, connected, userReady]);
 
   return { data, metaData }
 }

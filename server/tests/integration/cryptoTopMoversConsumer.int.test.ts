@@ -145,7 +145,7 @@ describe('initCryptoTopMoversConsumer (integration)', () => {
          * - emitted payload matches expected structure
          */
         expect(io.to).toHaveBeenCalledWith('crypto.global');
-        expect(emit).toHaveBeenCalledWith('topMoversResponse', {
+        expect(emit).toHaveBeenCalledWith('cryptoTopMoversResponse', {
             status: 'success',
             data: {
                 topGainers: payload.topGainers,

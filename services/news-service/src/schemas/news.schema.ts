@@ -1,57 +1,50 @@
 import { z } from "zod";
 
 /**
- * Individual article schema
+ * Minimum-projection Tolerant Reader article schema.
+ * Validates only fields mapped into NewsCard (plus datatype) and relies on
+ * Zod's default `.strip()` behavior to ignore unreferenced upstream fields.
  */
 export const ArticleSchema = z.object({
-  article_id: z.string(),
+  // Core required fields (invalid -> quarantine/drop article)
+  article_id: z.string().min(1),
   link: z.string().url(),
-
-  title: z.string(),
-  description: z.string().nullable(),
-  content: z.string().nullable(),
-
-  keywords: z.array(z.string()).nullable().default([]),
-  creator: z.array(z.string()).nullable(),
-
-  language: z.string(),
-  country: z.array(z.string()),
-  category: z.array(z.string()),
-
+  title: z.string().min(1),
   datatype: z.literal("news"),
+  pubDate: z.string().min(1),
+  source_id: z.string().min(1),
 
-  pubDate: z.string(),      // keep string (API not ISO-safe)
-  pubDateTZ: z.string(),
-  fetched_at: z.string(),
-
-  image_url: z.string().url().nullable(),
-  video_url: z.string().url().nullable(),
-
-  source_id: z.string(),
-  source_name: z.string(),
-  source_priority: z.number(),
-  source_url: z.string().url(),
-  source_icon: z.string().url(),
-
-  sentiment: z.string().nullable(),
-  sentiment_stats: z.string().nullable(),
-
-  ai_tag: z.string().nullable(),
-  ai_region: z.string().nullable(),
-  ai_org: z.string().nullable(),
-  ai_summary: z.string().nullable(),
-
-  duplicate: z.boolean()
+  // Degradable enrichment fields (malformed/null/missing -> safe fallback)
+  description: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null)
+    .catch(null),
+  image_url: z
+    .string()
+    .url()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null)
+    .catch(null),
+  category: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? [])
+    .catch([]),
 });
 
 /**
- * Full API response schema
+ * Outer NewsData.io response envelope schema.
+ * Articles are parsed individually to enable per-article quarantine.
  */
 export const NewsApiResponseSchema = z.object({
   status: z.enum(["success", "error"]),
-  totalResults: z.number(),
-  results: z.array(ArticleSchema),
-  nextPage: z.string().optional()
+  totalResults: z.number().optional(),
+  results: z.array(z.unknown()),
+  nextPage: z.string().nullable().optional(),
 });
 
 export type Article = z.infer<typeof ArticleSchema>;

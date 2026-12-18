@@ -221,21 +221,23 @@ async function scheduledTopPerformersRefresh(topic: string, message: any) {
       return;
     }
 
-    // Skip cache update if cache unavailable
-    if (!cacheAvailable()) {
+    // Best-effort cache write (ADR-005: cache is optional, never block Kafka publish)
+    if (cacheAvailable()) {
+      try {
+        await cacheSet(
+          STOCK_TOP_PERFORMERS_CACHE_KEY,
+          performers,
+          CACHE_TTL_SECONDS
+        );
+        logger.debug(`Trigger scheduled refresh - cache updated: ${new Date().toLocaleString()}`);
+      } catch (err) {
+        logger.warn({ err, topic, message }, "Top performers cache write failed; continuing to publish");
+      }
+    } else {
       logger.warn({ topic, message }, `Cache unavailable skipping Top performers cache update - ${new Date().toLocaleString()}`);
-      return;
     }
 
-    // Cache result
-    await cacheSet(
-      STOCK_TOP_PERFORMERS_CACHE_KEY,
-      performers,
-      CACHE_TTL_SECONDS
-    );
-
-    logger.debug(`Trigger scheduled refresh - cache updated: ${new Date().toLocaleString()}`);
-    // Publish to Kafka
+    // Always publish to Kafka when performers are non-null
     await publishTopPerformersEvent(performers); // publish after fetch
 
     logger.debug(`Trigger scheduled refresh - Top performers published: ${new Date().toLocaleString()}`);

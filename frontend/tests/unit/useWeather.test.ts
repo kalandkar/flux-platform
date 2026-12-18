@@ -31,8 +31,41 @@ describe('useWeather (unit)', () => {
     jest.clearAllMocks();
   });
 
+  it('does nothing while socket is missing, disconnected, or user is not ready', () => {
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: null,
+      connected: false,
+      userReady: false,
+    });
+
+    renderHook(() => useWeather());
+    expect(onAny).not.toHaveBeenCalled();
+
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: false,
+      userReady: true,
+    });
+
+    renderHook(() => useWeather());
+    expect(onAny).not.toHaveBeenCalled();
+
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: false,
+    });
+
+    renderHook(() => useWeather());
+    expect(onAny).not.toHaveBeenCalled();
+  });
+
   it('subscribes to socket onAny events', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     renderHook(() => useWeather());
 
@@ -40,7 +73,11 @@ describe('useWeather (unit)', () => {
   });
 
   it('updates weather state when valid weather update event is received', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useWeather());
     const handler = onAny.mock.calls[0][0];
@@ -60,7 +97,11 @@ describe('useWeather (unit)', () => {
   });
 
   it('overwrites city weather data with latest update', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useWeather());
     const handler = onAny.mock.calls[0][0];
@@ -84,7 +125,11 @@ describe('useWeather (unit)', () => {
   });
 
   it('ignores events that are not weather update events', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { result } = renderHook(() => useWeather());
     const handler = onAny.mock.calls[0][0];
@@ -100,7 +145,11 @@ describe('useWeather (unit)', () => {
   });
 
   it('cleans up onAny listener on unmount', () => {
-    (useSocket as jest.Mock).mockReturnValue({ socket: mockSocket });
+    (useSocket as jest.Mock).mockReturnValue({
+      socket: mockSocket,
+      connected: true,
+      userReady: true,
+    });
 
     const { unmount } = renderHook(() => useWeather());
 

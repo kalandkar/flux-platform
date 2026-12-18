@@ -41,7 +41,15 @@ export async function initWeatherConsumer(
   await consumer.run({
     eachMessage: async ({ topic, message }) => {
       if (!message.value) return;
-      const payload = JSON.parse(message.value.toString());
+
+      let payload: any;
+      try {
+        payload = JSON.parse(message.value.toString());
+      } catch (err) {
+        logger.error({ err }, 'Failed to parse weather payload');
+        return;
+      }
+
       logger.info(`Payload: ${JSON.stringify(payload)}`)
       const city = payload.data?.city;
       if (!city) {
