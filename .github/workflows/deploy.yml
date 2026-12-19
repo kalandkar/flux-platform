@@ -17,14 +17,103 @@ concurrency:
 jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
-      - name: Deploy on device
+      - name: Enroll & Connect Cloudflare One Client (Headless MASQUE + PQC)
+        env:
+          CF_TEAM_NAME: ${{ secrets.CF_TEAM_NAME }}
+          CF_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          cd "${{ secrets.DEVICE_DIR }}"
-          LOG_FILE="${{ secrets.DEVICE_DIR }}/deploy.txt"
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg \
+            | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+          CODENAME="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ ${CODENAME} main" \
+            | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y cloudflare-mesh
+
+          sudo mkdir -p /var/lib/cloudflare-warp
+          TMP_MDM="$(mktemp)"
+          cat > "$TMP_MDM" <<EOF
+          <dict>
+            <key>organization</key>
+            <string>${CF_TEAM_NAME}</string>
+            <key>auth_client_id</key>
+            <string>${CF_CLIENT_ID}</string>
+            <key>auth_client_secret</key>
+            <string>${CF_CLIENT_SECRET}</string>
+            <key>service_mode</key>
+            <string>warp</string>
+            <key>enable_post_quantum</key>
+            <true/>
+            <key>auto_connect</key>
+            <integer>1</integer>
+            <key>onboarding</key>
+            <false/>
+          </dict>
+          EOF
+          sudo install -m 0600 "$TMP_MDM" /var/lib/cloudflare-warp/mdm.xml
+          rm -f "$TMP_MDM"
+
+          sudo systemctl restart warp-svc
+
+          for i in $(seq 1 30); do
+            if warp-cli --accept-tos status | grep -q "Status update: Connected"; then
+              echo "Cloudflare WARP connected."
+              break
+            fi
+            sleep 2
+          done
+
+          warp-cli --accept-tos status | grep -q "Status update: Connected"
+          SETTINGS="$(warp-cli --accept-tos settings)"
+          echo "$SETTINGS" | grep -iE "protocol|post|quantum|mode" || true
+          # Fail closed if device profile is not using MASQUE (required for WARP PQC)
+          echo "$SETTINGS" | grep -qi "MASQUE"
+
+      - name: Configure & Verify Fail-Closed PQC SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          DEVICE_USER: ${{ secrets.DEVICE_USER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          cat > ~/.ssh/config <<EOF
+          Host pi-deploy
+            HostName ${SSH_HOST}
+            User ${DEVICE_USER}
+            IdentityFile ~/.ssh/id_deploy
+            KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com
+            StrictHostKeyChecking accept-new
+            ServerAliveInterval 30
+            ServerAliveCountMax 20
+            ConnectTimeout 30
+          EOF
+          chmod 600 ~/.ssh/config
+
+          # Pre-flight handshake verification without polluting deploy.txt
+          KEX_LINE="$(ssh -vv -o BatchMode=yes pi-deploy true 2>&1 | grep -i 'kex: algorithm:' | head -n 1 || true)"
+          echo "Negotiated SSH KEX: ${KEX_LINE}"
+          echo "$KEX_LINE" | grep -qE "mlkem768x25519-sha256|sntrup761x25519-sha512@openssh\.com"
+
+      - name: Deploy on Raspberry Pi
+        env:
+          DEVICE_DIR: ${{ secrets.DEVICE_DIR }}
+        run: |
+          set -euo pipefail
+          ssh -o BatchMode=yes pi-deploy bash -s -- "$DEVICE_DIR" << 'EOF' 2>&1 | tee deploy.txt
+          set -euo pipefail
+          DEVICE_DIR="$1"
+          cd "$DEVICE_DIR"
+          LOG_FILE="${DEVICE_DIR}/deploy.txt"
 
           # Guarantee deploy.txt exists so Docker bind-mount never creates a directory
           touch "$LOG_FILE"
@@ -37,6 +126,7 @@ jobs:
             # 1. Guarantee clean git state without merge conflicts
             git fetch origin main
             git reset --hard origin/main
+            echo "Commit: $(git log -1 --pretty=format:'%s (%h by %an)')"
 
             # 2. Stop all containers to free up CPU and RAM
             docker compose stop
@@ -59,12 +149,12 @@ jobs:
             # 5. Pull images one by one without any contention
             for s in $(docker compose config --services); do
               echo "Pulling $s..."
-              docker compose pull "$s"
+              docker compose pull -q "$s"
             done
 
             # 6. Start all containers cleanly
             docker compose up -d --remove-orphans
-            
+
             # 7. Clean up unused image layers to save SD card space
             docker image prune -f
 
@@ -82,32 +172,39 @@ jobs:
             echo "All services running successfully!"
             echo "Deploy finished at: $(date '+%Y-%m-%d %H:%M:%S')"
           } 2>&1 | tee "$LOG_FILE"
+          EOF
 
-      - name: Send Deploy Log to Discord
+      - name: Send Deploy Log to Discord & Deregister WARP
         if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          LOG_FILE="${{ secrets.DEVICE_DIR }}/deploy.txt"
+          if [ -f deploy.txt ] && [ -n "${DISCORD_WEBHOOK_URL:-}" ]; then
+            if [ "${{ job.status }}" == "success" ]; then
+              STATUS_EMOJI="✅ **Deployment Successful**"
+            else
+              STATUS_EMOJI="❌ **Deployment FAILED**"
+            fi
 
-          if [ ! -f "$LOG_FILE" ]; then
-            echo "No log file found at $LOG_FILE"
-            exit 0
+            COMMIT_LINE=$(grep -m1 '^Commit: ' deploy.txt | sed 's/^Commit: //' || true)
+            COMMIT_MSG="${COMMIT_LINE:-${GITHUB_SHA::7}}"
+
+            MESSAGE=$(printf "%s on Raspberry Pi!\n**Commit:** %s\n**Status:** %s\nAttached is the deployment log:" \
+              "$STATUS_EMOJI" "$COMMIT_MSG" "${{ job.status }}")
+
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+              -F "content=${MESSAGE}" \
+              -F "file=@deploy.txt;filename=deploy.txt" \
+              "$DISCORD_WEBHOOK_URL" 2>/dev/null || true)
+            HTTP_CODE="${HTTP_CODE:-000}"
+
+            if [[ "$HTTP_CODE" =~ ^2 ]]; then
+              echo "Message sent to Discord."
+            else
+              echo "Failed to send message to Discord (HTTP ${HTTP_CODE})."
+            fi
           fi
 
-          if [ "${{ job.status }}" == "success" ]; then
-            STATUS_EMOJI="✅ **Deployment Successful**"
-          else
-            STATUS_EMOJI="❌ **Deployment FAILED**"
-          fi
-
-          COMMIT_MSG=$(git -C "${{ secrets.DEVICE_DIR }}" log -1 --pretty=format:"%s (%h by %an)" 2>/dev/null || echo "N/A")
-
-          MESSAGE=$(printf "%s on Raspberry Pi!\n**Commit:** %s\n**Status:** %s\nAttached is the deployment log:" \
-            "$STATUS_EMOJI" "$COMMIT_MSG" "${{ job.status }}")
-
-          curl -s -X POST \
-            -F "content=${MESSAGE}" \
-            -F "file=@${LOG_FILE};filename=deploy.txt" \
-            "${{ secrets.DISCORD_WEBHOOK_URL }}"
-
-
-
+          warp-cli --accept-tos disconnect >/dev/null 2>&1 || true
+          sudo warp-cli --accept-tos registration delete >/dev/null 2>&1 || true
+          sudo rm -f /var/lib/cloudflare-warp/mdm.xml || true
